@@ -406,7 +406,13 @@ func discover(page string) ([]string, error) {
 			}
 		}
 	}
-	if len(found) == 0 {
+	if len(found) == 0 { // <link>広告なし: サイトルートの定番パスを探る
+		for _, path := range []string{"/feed", "/feed/", "/feed.xml", "/rss", "/rss.xml", "/atom.xml", "/index.xml", "/index.rdf"} {
+			cand := base.ResolveReference(&url.URL{Path: path}).String()
+			if _, _, err := fetch(cand); err == nil {
+				return []string{cand}, nil
+			}
+		}
 		return nil, fmt.Errorf("フィードが見つからない")
 	}
 	return found, nil
