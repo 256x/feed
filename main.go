@@ -209,6 +209,7 @@ func check(s *State) {
 		hasItems[it.Feed] = true
 	}
 	added := 0
+	listed := map[string]bool{}
 	for r := range ch {
 		f := &s.Feeds[r.i]
 		if r.err != nil {
@@ -220,6 +221,7 @@ func check(s *State) {
 		}
 		known := hasItems[f.URL]
 		for _, it := range r.items {
+			listed[it.Link] = true
 			if _, ok := s.Items[it.Link]; ok {
 				continue
 			}
@@ -229,9 +231,9 @@ func check(s *State) {
 			added++
 		}
 	}
-	// prune read items older than 90 days
+	// prune read items older than 90 days that the feed no longer lists
 	for k, it := range s.Items {
-		if it.Read && now.Sub(it.Seen) > 90*24*time.Hour {
+		if it.Read && !listed[k] && now.Sub(it.Seen) > 90*24*time.Hour {
 			delete(s.Items, k)
 		}
 	}
@@ -304,7 +306,8 @@ iframe{flex:1;border:0;background:#fff}
 </style>
 <body class="{{if not .Serve}}noserve{{end}}">
 <div id="l"><div id="top"><span>{{.Total}}件 · {{.At}}</span>{{if .Serve}}<form method="post" action="/refresh" style="margin:0"><button>更新</button></form><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form>{{end}}</div>
-{{if .Serve}}<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>{{end}}
+{{if .Serve}}<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>
+<form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>{{end}}
 {{range .Groups}}<details><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
 {{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
@@ -597,6 +600,21 @@ func serve(addr string) {
 		dropFeed(load(), r.FormValue("url"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	http.HandleFunc("/rewind", touch(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		since, err := time.ParseInLocation("20060102", strings.TrimSpace(r.FormValue("date")), time.Local)
+		if err != nil {
+			http.Error(w, "日付はyyyymmdd形式", http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		rewind(load(), since)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	}))
 	http.HandleFunc("/refresh", touch(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -652,6 +670,17 @@ func open(path string) {
 	}
 	go cmd.Wait()
 	time.Sleep(200 * time.Millisecond)
+}
+
+// rewind: since以降の日付の記事を未読に戻す
+func rewind(s *State, since time.Time) {
+	for k, it := range s.Items {
+		if !it.Date.IsZero() && !it.Date.Before(since) {
+			it.Read = false
+			s.Items[k] = it
+		}
+	}
+	s.save()
 }
 
 func markRead(s *State) {
