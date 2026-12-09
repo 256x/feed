@@ -1,0 +1,8 @@
+[Unit]
+Description=feed local RSS reader (socket)
+
+[Socket]
+ListenStream=127.0.0.1:8765
+
+[Install]
+WantedBy=sockets.target
