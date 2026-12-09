@@ -375,7 +375,7 @@ func systemdListener() (net.Listener, error) {
 }
 
 var linkTagRe = regexp.MustCompile(`(?i)<link\b[^>]*>`)
-var attrRe = regexp.MustCompile(`(?i)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+var attrRe = regexp.MustCompile(`(?i)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
 
 // discover: HTMLページから RSS/Atom の alternate リンクを探す
 func discover(page string) ([]string, error) {
@@ -393,6 +393,9 @@ func discover(page string) ([]string, error) {
 			v := m[2]
 			if v == "" {
 				v = m[3]
+			}
+			if v == "" {
+				v = m[4]
 			}
 			at[strings.ToLower(m[1])] = html.UnescapeString(v)
 		}
