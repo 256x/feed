@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -151,6 +152,11 @@ func fetch(url string) (string, []Item, error) {
 	dec.CharsetReader = func(cs string, r io.Reader) (io.Reader, error) { return r, nil }
 	if err := dec.Decode(&d); err != nil {
 		return "", nil, err
+	}
+	switch strings.ToLower(d.XMLName.Local) {
+	case "rss", "feed", "rdf":
+	default:
+		return "", nil, fmt.Errorf("フィードではない")
 	}
 	entries := append(append(d.Items, d.RDF...), d.Entries...)
 	title := strings.TrimSpace(d.Title)
@@ -372,14 +378,15 @@ var linkTagRe = regexp.MustCompile(`(?i)<link\b[^>]*>`)
 var attrRe = regexp.MustCompile(`(?i)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 
 // discover: HTMLページから RSS/Atom の alternate リンクを探す
-func discover(page string) (string, error) {
+func discover(page string) ([]string, error) {
 	resp, err := client.Get(page)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	base := resp.Request.URL
+	var found []string
 	for _, tag := range linkTagRe.FindAll(body, -1) {
 		at := map[string]string{}
 		for _, m := range attrRe.FindAllStringSubmatch(string(tag), -1) {
@@ -391,42 +398,51 @@ func discover(page string) (string, error) {
 		}
 		t := strings.ToLower(at["type"])
 		if strings.Contains(strings.ToLower(at["rel"]), "alternate") && (strings.Contains(t, "rss") || strings.Contains(t, "atom")) && at["href"] != "" {
-			if h, err := base.Parse(at["href"]); err == nil {
-				return h.String(), nil
+			if h, err := base.Parse(at["href"]); err == nil && !slices.Contains(found, h.String()) {
+				found = append(found, h.String())
 			}
 		}
 	}
-	return "", fmt.Errorf("フィードが見つからない")
+	if len(found) == 0 {
+		return nil, fmt.Errorf("フィードが見つからない")
+	}
+	return found, nil
 }
 
-// addFeed: URL(フィード直指定/サイトURL)を購読追加。新規分のバックログは既読扱い
-func addFeed(s *State, u string) (Feed, error) {
+// addFeed: URL(フィード直指定/サイトURL)を購読追加。サイトURLならページ内の全フィードを追加。
+// 新規分のバックログは既読扱い
+func addFeed(s *State, u string) ([]Feed, error) {
 	u = strings.TrimSpace(u)
 	if pu, err := url.Parse(u); err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-		return Feed{}, fmt.Errorf("http(s)のURLを入力")
+		return nil, fmt.Errorf("http(s)のURLを入力")
 	}
 	if hasFeed(s, u) {
-		return Feed{}, fmt.Errorf("登録済み")
+		return nil, fmt.Errorf("登録済み")
 	}
-	t, _, err := fetch(u)
-	if err != nil {
-		du, derr := discover(u)
+	var added []Feed
+	if t, _, err := fetch(u); err == nil {
+		added = append(added, Feed{URL: u, Title: t})
+	} else {
+		urls, derr := discover(u)
 		if derr != nil {
-			return Feed{}, fmt.Errorf("フィードが見つからない(%v)", derr)
+			return nil, fmt.Errorf("フィードが見つからない(%v)", err)
 		}
-		if hasFeed(s, du) {
-			return Feed{}, fmt.Errorf("登録済み: %s", du)
+		for _, du := range urls {
+			if hasFeed(s, du) {
+				continue
+			}
+			if t, _, err := fetch(du); err == nil {
+				added = append(added, Feed{URL: du, Title: t})
+			}
 		}
-		if t, _, err = fetch(du); err != nil {
-			return Feed{}, err
+		if len(added) == 0 {
+			return nil, fmt.Errorf("登録済み、または取得できない")
 		}
-		u = du
 	}
-	f := Feed{URL: u, Title: t}
-	s.Feeds = append(s.Feeds, f)
+	s.Feeds = append(s.Feeds, added...)
 	s.save()
 	check(s)
-	return f, nil
+	return added, nil
 }
 
 func dropFeed(s *State, u string) {
@@ -553,12 +569,14 @@ func serve(addr string) {
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		f, err := addFeed(load(), r.FormValue("url"))
+		fs, err := addFeed(load(), r.FormValue("url"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		fmt.Fprint(w, f.Title)
+		for _, f := range fs {
+			fmt.Fprintln(w, f.Title)
+		}
 	}))
 	http.HandleFunc("/rm", touch(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -726,11 +744,13 @@ func main() {
 		if len(args) < 2 {
 			die(fmt.Errorf("URL必要"))
 		}
-		f, err := addFeed(s, args[1])
+		fs, err := addFeed(s, args[1])
 		if err != nil {
 			die(err)
 		}
-		fmt.Println("追加:", f.Title, f.URL)
+		for _, f := range fs {
+			fmt.Println("追加:", f.Title, f.URL)
+		}
 	case "rm":
 		if len(args) < 2 {
 			die(fmt.Errorf("URLか番号必要"))
