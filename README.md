@@ -5,6 +5,8 @@ English | [日本語](README.ja.md)
 A small RSS/Atom reader that runs on your own machine. One Go binary, standard library only,
 no account, no database, no resident process.
 
+I built this for my own setup. If it fits yours too, help yourself.
+
 - Two panes: a per-site list of unread items on the left, the article itself on the right
 - Add a site by its URL; feeds are discovered for you
 - Click to mark as read, or mark everything at once
