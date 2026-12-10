@@ -1,7 +1,0 @@
-[Unit]
-Description=feed local RSS reader
-Requires=feed.socket
-After=feed.socket
-
-[Service]
-ExecStart=%h/.local/bin/feed serve

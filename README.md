@@ -1,25 +1,56 @@
-# feed
+# LiteralFeed
 
-Minimal local RSS/Atom reader. Single Go binary, standard library only.
+English | [日本語](README.ja.md)
 
-- Subscriptions and items are stored in `~/.local/share/feed/state.json`.
-- `feed serve` runs a local web UI on `127.0.0.1:8765`: folded per-site list on the left, article on the right.
-  Articles are proxied (embedding blockers stripped, sandboxed) and only for hosts of subscribed items.
-- Refresh, mark-all-read, add (site URL or feed URL, autodiscovery) and unsubscribe are all done in the UI.
-- Items are marked read when clicked. Enter a date (yyyymmdd) to mark everything since then unread again.
+A small RSS/Atom reader that runs on your own machine. One Go binary, standard library only,
+no account, no database, no resident process.
 
-## Build / install
+- Two panes: a per-site list of unread items on the left, the article itself on the right
+- Add a site by its URL; feeds are discovered for you
+- Click to mark as read, or mark everything at once
+- Rewind: enter a date and everything since then is unread again
+- Keys: `j` / `k` next and previous, `o` open in a new tab
+- Starts when you open the page and exits after 15 idle minutes (systemd socket activation)
 
-    go build -o ~/.local/bin/feed .
+The interface is in Japanese.
 
-## Socket activation (no resident process)
+## Install (Linux)
 
-    cp systemd/feed.* ~/.config/systemd/user/
-    systemctl --user enable --now feed.socket
+    git clone https://github.com/256x/literalfeed
+    cd literalfeed
+    go build -o ~/.local/bin/literalfeed .
+    mkdir -p ~/.config/systemd/user
+    cp systemd/literalfeed.* ~/.config/systemd/user/
+    systemctl --user enable --now literalfeed.socket
 
-The server exits after 15 minutes without requests; the socket starts it again on the next visit.
-Stop it before testing a new build: `systemctl --user stop feed.service`.
+Then bookmark <http://127.0.0.1:8765>.
 
-## CLI
+Without systemd, run `literalfeed serve`, or just `literalfeed` to fetch and open the browser.
 
-    feed add URL | rm URL|N | ls | opml FILE | read | term | html | show
+After rebuilding, run `systemctl --user stop literalfeed.service` so the new binary is used.
+
+## Command line
+
+Everything can be done in the browser. These also work:
+
+    literalfeed add URL | rm URL|N | ls | opml FILE | read | term | html | show
+
+`opml FILE` imports subscriptions exported from another reader.
+
+## Data
+
+Subscriptions and items are kept in `~/.local/share/literalfeed/state.json`.
+
+## How articles are shown
+
+Many sites refuse to be embedded, so the local server fetches the article and passes it to the
+right pane. It only does this for hosts that appear in your subscriptions, never connects to
+local or private addresses on this path, and the page runs in a sandbox. Requests with a foreign
+`Host` or `Origin` are rejected. Pages that need a login or heavy scripting may look broken;
+use the link at the top right to open the original.
+
+The server is meant for the machine it runs on. Do not expose it to a network.
+
+## License
+
+MIT

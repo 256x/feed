@@ -1,4 +1,4 @@
-// feed: minimal local RSS/Atom checker. Stores state in JSON, prints unread links.
+// literalfeed: minimal local RSS/Atom reader. Stores state in JSON, prints unread links.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -133,7 +134,7 @@ var client = &http.Client{Timeout: 20 * time.Second}
 
 func fetch(url string) (string, []Item, error) {
 	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "feed/0.1")
+	req.Header.Set("User-Agent", "literalfeed/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", nil, err
@@ -281,7 +282,7 @@ func show(s *State) {
 	}
 }
 
-var page = template.Must(template.New("p").Parse(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>feed</title>
+var page = template.Must(template.New("p").Parse(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LiteralFeed</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f28c28'/%3E%3Ccircle cx='9' cy='23' r='3' fill='%23fff'/%3E%3Cpath d='M6 13a13 13 0 0 1 13 13M6 6a20 20 0 0 1 20 20' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--b:#8885}
@@ -472,6 +473,46 @@ func dropFeed(s *State, u string) {
 	s.save()
 }
 
+// guard: ループバック名以外のHost(DNSリバインディング)と、別オリジンからのPOST(CSRF)を拒否
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != "http://"+r.Host {
+			http.Error(w, "forbidden origin", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// publicOnly: 接続先がグローバルアドレスでなければ拒否(リダイレクト・DNS解決後も有効)
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := ap.Addr().Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || cgnat.Contains(ip) {
+		return fmt.Errorf("blocked address: %s", ip)
+	}
+	return nil
+}
+
+// viewClient: 記事中継用。ローカル/LAN宛ては接続しない
+var viewClient = &http.Client{
+	Timeout:   20 * time.Second,
+	Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: publicOnly}).DialContext},
+}
+
 func bareHost(h string) string { return strings.TrimPrefix(strings.ToLower(h), "www.") }
 
 // 中継ページ内クリック: 同一サイトは枠内で/view経由遷移、他サイトは新規タブ
@@ -505,6 +546,7 @@ func serve(addr string) {
 		defer mu.Unlock()
 		path := render(load(), true)
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Frame-Options", "DENY")
 		http.ServeFile(w, r, path)
 	}))
 	http.HandleFunc("/view", touch(func(w http.ResponseWriter, r *http.Request) {
@@ -529,8 +571,8 @@ func serve(addr string) {
 			return
 		}
 		req, _ := http.NewRequestWithContext(r.Context(), "GET", u, nil)
-		req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) feed/0.1")
-		resp, err := client.Do(req)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) literalfeed/0.1")
+		resp, err := viewClient.Do(req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -635,7 +677,7 @@ func serve(addr string) {
 		}
 	}
 	fmt.Println("listening on", ln.Addr())
-	die(http.Serve(ln, nil))
+	die(http.Serve(ln, guard(http.DefaultServeMux)))
 }
 
 // ensureServer: 未起動ならデタッチして起動(無操作で自動終了)
@@ -735,19 +777,19 @@ func hasFeed(s *State, u string) bool {
 	return false
 }
 
-const usage = `feed            更新チェック→サーバー起動(無操作15分で自動終了)→ブラウザで開く(既読は記事クリック時)
-feed html       チェック+HTML生成のみ(パス出力)
-feed serve [ADDR] ローカルサーバー(既定127.0.0.1:8765)。更新ボタン付き
-feed term       チェック+ターミナル表示
-feed show       チェックせず現在の未読を開く(サーバー起動)
-feed add URL    購読追加
-feed rm URL|N   購読削除
-feed ls         購読一覧
-feed read       全部既読
-feed opml FILE  OPML取込`
+const usage = `literalfeed            更新チェック→サーバー起動(無操作15分で自動終了)→ブラウザで開く(既読は記事クリック時)
+literalfeed html       チェック+HTML生成のみ(パス出力)
+literalfeed serve [ADDR] ローカルサーバー(既定127.0.0.1:8765)。更新ボタン付き
+literalfeed term       チェック+ターミナル表示
+literalfeed show       チェックせず現在の未読を開く(サーバー起動)
+literalfeed add URL    購読追加
+literalfeed rm URL|N   購読削除
+literalfeed ls         購読一覧
+literalfeed read       全部既読
+literalfeed opml FILE  OPML取込`
 
 func main() {
-	dir := filepath.Join(os.Getenv("HOME"), ".local/share/feed")
+	dir := filepath.Join(os.Getenv("HOME"), ".local/share/literalfeed")
 	os.MkdirAll(dir, 0o755)
 	statePath = filepath.Join(dir, "state.json")
 	s := load()

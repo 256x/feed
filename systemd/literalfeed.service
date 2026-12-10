@@ -1,0 +1,7 @@
+[Unit]
+Description=LiteralFeed local RSS reader
+Requires=literalfeed.socket
+After=literalfeed.socket
+
+[Service]
+ExecStart=%h/.local/bin/literalfeed serve
