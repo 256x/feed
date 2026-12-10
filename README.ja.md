@@ -12,6 +12,8 @@
 - キー操作: `j` / `k` で次と前、`o` で新しいタブ
 - ページを開くと起動し、15 分操作がなければ終了(systemd ソケット起動)
 
+Linux 専用。
+
 ## インストール(Linux)
 
     git clone https://github.com/256x/literalfeed

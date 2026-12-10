@@ -12,7 +12,7 @@ no account, no database, no resident process.
 - Keys: `j` / `k` next and previous, `o` open in a new tab
 - Starts when you open the page and exits after 15 idle minutes (systemd socket activation)
 
-The interface is in Japanese.
+Linux only. The interface is in Japanese.
 
 ## Install (Linux)
 
