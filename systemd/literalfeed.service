@@ -1,5 +1,5 @@
 [Unit]
-Description=LiteralFeed local RSS reader
+Description=Literal Feed local RSS reader
 Requires=literalfeed.socket
 After=literalfeed.socket
 

@@ -282,7 +282,7 @@ func show(s *State) {
 	}
 }
 
-var page = template.Must(template.New("p").Parse(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LiteralFeed</title>
+var page = template.Must(template.New("p").Parse(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Literal Feed</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f28c28'/%3E%3Ccircle cx='9' cy='23' r='3' fill='%23fff'/%3E%3Cpath d='M6 13a13 13 0 0 1 13 13M6 6a20 20 0 0 1 20 20' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;--b:#8885}

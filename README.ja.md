@@ -1,4 +1,4 @@
-# LiteralFeed
+# Literal Feed
 
 [English](README.md) | 日本語
 
@@ -18,8 +18,8 @@ Linux 専用。
 
 ## インストール(Linux)
 
-    git clone https://github.com/256x/literalfeed
-    cd literalfeed
+    git clone https://github.com/256x/feed
+    cd feed
     go build -o ~/.local/bin/literalfeed .
     mkdir -p ~/.config/systemd/user
     cp systemd/literalfeed.* ~/.config/systemd/user/
