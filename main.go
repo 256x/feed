@@ -294,6 +294,7 @@ body{margin:0;font:15px/1.5 system-ui,"Noto Sans CJK JP",sans-serif;height:100vh
 button{font:inherit;padding:.2rem .8rem;cursor:pointer}
 summary{font-size:.85rem;font-weight:600;padding:.45rem .2rem;cursor:pointer;display:flex;gap:.5rem;border-bottom:1px solid var(--b);list-style-position:inside}
 summary small{margin-left:auto;opacity:.5;font-weight:normal}
+.z>summary{opacity:.4;font-weight:normal}
 .del{border:0;background:none;opacity:.3;padding:0 .3rem;cursor:pointer;font-size:.8rem}.del:hover{opacity:1;color:#e55}
 ul{list-style:none;padding:0;margin:0}
 li a{display:block;padding:.3rem .4rem;text-decoration:none;border-radius:4px;color:inherit}
@@ -309,7 +310,7 @@ iframe{flex:1;border:0;background:#fff}
 <div id="l"><div id="top"><span>{{.Total}}件 · {{.At}}</span>{{if .Serve}}<form method="post" action="/refresh" style="margin:0"><button>更新</button></form><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form>{{end}}</div>
 {{if .Serve}}<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>
 <form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>{{end}}
-{{range .Groups}}<details><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
+{{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
 {{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
 <iframe id="f" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" referrerpolicy="no-referrer"></iframe></div>
@@ -360,6 +361,8 @@ func render(s *State, serve bool) string {
 		}
 		gs = append(gs, g)
 	}
+	// 未読ありを上、未読0を下。各グループ内は登録順のまま
+	sort.SliceStable(gs, func(i, j int) bool { return len(gs[i].Items) > 0 && len(gs[j].Items) == 0 })
 	out := filepath.Join(filepath.Dir(statePath), "index.html")
 	fh, err := os.Create(out)
 	if err != nil {
