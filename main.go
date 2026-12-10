@@ -444,7 +444,7 @@ func addFeed(s *State, u string) ([]Feed, error) {
 			return nil, fmt.Errorf("フィードが見つからない(%v)", err)
 		}
 		for _, du := range urls {
-			if hasFeed(s, du) {
+			if hasFeed(s, du) || slices.ContainsFunc(added, func(f Feed) bool { return feedKey(f.URL) == feedKey(du) }) {
 				continue
 			}
 			if t, _, err := fetch(du); err == nil {
@@ -771,13 +771,22 @@ func importOPML(s *State, path string) {
 	fmt.Printf("%d件追加\n", n)
 }
 
-func hasFeed(s *State, u string) bool {
-	for _, f := range s.Feeds {
-		if f.URL == u {
-			return true
-		}
+// feedKey: http/https、www.、ホストの大小文字、末尾/ の違いを無視した比較用キー
+func feedKey(u string) string {
+	p, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || p.Host == "" {
+		return u
 	}
-	return false
+	k := bareHost(p.Host) + strings.TrimRight(p.EscapedPath(), "/")
+	if p.RawQuery != "" {
+		k += "?" + p.RawQuery
+	}
+	return k
+}
+
+func hasFeed(s *State, u string) bool {
+	k := feedKey(u)
+	return slices.ContainsFunc(s.Feeds, func(f Feed) bool { return feedKey(f.URL) == k })
 }
 
 const usage = `literalfeed            更新チェック→サーバー起動(無操作15分で自動終了)→ブラウザで開く(既読は記事クリック時)
