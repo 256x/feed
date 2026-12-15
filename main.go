@@ -521,6 +521,10 @@ func bareHost(h string) string { return strings.TrimPrefix(strings.ToLower(h), "
 // 中継ページ内クリック: 同一サイトは枠内で/view経由遷移、他サイトは新規タブ
 const navScript = `<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;var u;try{u=new URL(a.href)}catch(_){return}if(u.protocol!="http:"&&u.protocol!="https:")return;e.preventDefault();var b=new URL(document.baseURI);if(u.hash&&u.href.split("#")[0]==b.href.split("#")[0]){var t=document.getElementById(decodeURIComponent(u.hash.slice(1)));if(t)t.scrollIntoView();return}var h=function(x){return x.replace(/^www\./,"")};if(h(u.hostname)==h(b.hostname))location.href="%s/view?u="+encodeURIComponent(u.href);else window.open(u.href,"_blank","noopener")},true)</script>`
 
+// 中継ページはsandbox(不透明オリジン)+<base>のため history/storage/cookie が例外を投げ、
+// JSで描画するサイトは画面ごと落ちる。例外を握り、storageはメモリ上の代用品にする
+const shimScript = `<script>(function(){["pushState","replaceState"].forEach(function(n){var f=history[n];history[n]=function(){try{return f.apply(this,arguments)}catch(_){}}});["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(_){var m=new Map();Object.defineProperty(window,n,{value:{getItem:function(k){return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(k,String(v))},removeItem:function(k){m.delete(k)},clear:function(){m.clear()},key:function(i){return Array.from(m.keys())[i]||null},get length(){return m.size}}})}});try{document.cookie}catch(_){Object.defineProperty(document,"cookie",{get:function(){return""},set:function(){}})}})()</script>`
+
 var headRe = regexp.MustCompile(`(?i)<head[^>]*>`)
 
 const defAddr = "127.0.0.1:8765"
@@ -587,7 +591,7 @@ func serve(addr string) {
 			return
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
-		base := []byte(`<base href="` + html.EscapeString(resp.Request.URL.String()) + `">` + fmt.Sprintf(navScript, "http://"+r.Host))
+		base := []byte(`<base href="` + html.EscapeString(resp.Request.URL.String()) + `">` + shimScript + fmt.Sprintf(navScript, "http://"+r.Host))
 		pos := 0
 		if loc := headRe.FindIndex(body); loc != nil {
 			pos = loc[1]
