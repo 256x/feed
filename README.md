@@ -11,6 +11,7 @@ I built this for my own setup. If it fits yours too, help yourself.
 - Add a site by its URL; feeds are discovered for you
 - Click to mark as read, or mark everything at once
 - Rewind: enter a date and everything since then is unread again
+- OPML import and export from the left pane, to move to or from another reader
 - Keys: `j` / `k` next and previous, `o` open in a new tab
 - Starts when you open the page and exits after 15 idle minutes (systemd socket activation)
 
@@ -35,9 +36,9 @@ After rebuilding, run `systemctl --user stop literalfeed.service` so the new bin
 
 Everything can be done in the browser. These also work:
 
-    literalfeed add URL | rm URL|N | ls | opml FILE | read | term | html | show
+    literalfeed add URL | rm URL|N | ls | opml FILE | export [FILE] | read | term | html | show
 
-`opml FILE` imports subscriptions exported from another reader.
+`opml FILE` imports subscriptions exported from another reader. `export [FILE]` writes yours as OPML (to stdout without FILE).
 
 ## Data
 

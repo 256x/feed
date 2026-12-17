@@ -11,6 +11,7 @@
 - サイトの URL を入れるだけで追加。フィードは自動で探す
 - クリックで既読。一括既読もできる
 - 巻き戻し: 日付を入れると、それ以降の記事が未読に戻る
+- OPML の取り込みと書き出し(左ペインのボタン)。他のリーダーとの行き来に使える
 - キー操作: `j` / `k` で次と前、`o` で新しいタブ
 - ページを開くと起動し、15 分操作がなければ終了(systemd ソケット起動)
 
@@ -35,9 +36,9 @@ systemd がない場合は `literalfeed serve`、または `literalfeed`(取得�
 
 操作はすべてブラウザでできる。コマンドも使える。
 
-    literalfeed add URL | rm URL|N | ls | opml FILE | read | term | html | show
+    literalfeed add URL | rm URL|N | ls | opml FILE | export [FILE] | read | term | html | show
 
-`opml FILE` で他のリーダーから書き出した購読一覧を取り込める。
+`opml FILE` で他のリーダーから書き出した購読一覧を取り込める。`export [FILE]` で自分の購読を OPML に書き出す(FILE を省くと標準出力)。
 
 ## データ
 

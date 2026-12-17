@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -195,10 +196,13 @@ func check(s *State) {
 	}
 	ch := make(chan res)
 	var wg sync.WaitGroup
+	sem := make(chan struct{}, 16)
 	for i, f := range s.Feeds {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 			t, it, err := fetch(f.URL)
 			ch <- res{i, t, it, err}
 		}()
@@ -309,7 +313,8 @@ iframe{flex:1;border:0;background:#fff}
 <body class="{{if not .Serve}}noserve{{end}}">
 <div id="l"><div id="top"><span>{{.Total}}件 · {{.At}}</span>{{if .Serve}}<form method="post" action="/refresh" style="margin:0"><button>更新</button></form><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form>{{end}}</div>
 {{if .Serve}}<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>
-<form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>{{end}}
+<form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>
+<div style="display:flex;gap:.4rem;margin:.6rem 0"><button type="button" id="oi">OPML取込</button><button type="button" id="ox">OPML書き出し</button><input type="file" id="of" accept=".opml,.xml,text/xml,application/xml" hidden></div>{{end}}
 {{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
 {{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
@@ -320,6 +325,9 @@ function go(i){if(i<0||i>=A.length)return;cur=i;A.forEach(a=>a.classList.remove(
 if(!a.dataset.r){a.dataset.r=1;fetch("/read",{method:"POST",body:new URLSearchParams({u:a.href})})}document.getElementById("f").src=a.dataset.v;{const t=a.querySelector("time").textContent;document.getElementById("bt").textContent=t+" | "+a.textContent.slice(t.length)};document.getElementById("bo").href=a.href}
 A.forEach((a,i)=>a.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;e.preventDefault();go(i)}));
 document.querySelectorAll(".del").forEach(b=>b.addEventListener("click",async e=>{e.preventDefault();e.stopPropagation();const n=b.parentElement.firstChild.textContent;if(!confirm("購読解除: "+n+"?"))return;await fetch("/rm",{method:"POST",body:new URLSearchParams({url:b.dataset.u})});location.reload()}));
+document.getElementById("ox").addEventListener("click",()=>{location.href="/export.opml"});
+document.getElementById("oi").addEventListener("click",()=>document.getElementById("of").click());
+document.getElementById("of").addEventListener("change",async e=>{const fi=e.target,fl=fi.files[0];if(!fl)return;const b=document.getElementById("oi");b.disabled=true;b.textContent="…";const fd=new FormData();fd.append("file",fl);const r=await fetch("/import",{method:"POST",body:fd});const t=await r.text();fi.value="";alert(t);if(r.ok)location.reload();else{b.disabled=false;b.textContent="OPML取込"}});
 document.getElementById("af").addEventListener("submit",async e=>{e.preventDefault();const f=e.target,b=f.querySelector("button");b.disabled=true;b.textContent="…";const r=await fetch("/add",{method:"POST",body:new URLSearchParams(new FormData(f))});if(r.ok)location.reload();else{alert(await r.text());b.disabled=false;b.textContent="追加"}});
 addEventListener("keydown",e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.target.tagName=="INPUT")return;if(e.key=="j")go(cur+1);else if(e.key=="k")go(cur-1);else if(e.key=="o"&&cur>=0)open(A[cur].href)});
 </script>{{end}}</html>`))
@@ -664,6 +672,46 @@ func serve(addr string) {
 		rewind(load(), since)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	}))
+	http.HandleFunc("/import", touch(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, "ファイルを読めない", http.StatusBadRequest)
+			return
+		}
+		defer f.Close()
+		b, err := io.ReadAll(f)
+		if err != nil {
+			http.Error(w, "ファイルを読めない", http.StatusBadRequest)
+			return
+		}
+		feeds, err := parseOPML(b)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		st := load()
+		n := mergeFeeds(st, feeds)
+		if n > 0 {
+			st.save()
+			check(st) // 新規フィードのバックログは既読扱いで取り込まれる
+		}
+		fmt.Fprintf(w, "%d件追加(登録済み・対象外 %d件)", n, len(feeds)-n)
+	}))
+	http.HandleFunc("/export.opml", touch(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		st := load()
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/x-opml; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="literalfeed-`+time.Now().Format("20060102")+`.opml"`)
+		w.Write(exportOPML(st))
+	}))
 	http.HandleFunc("/refresh", touch(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -740,39 +788,96 @@ func markRead(s *State) {
 	s.save()
 }
 
+type opmlOutline struct {
+	XMLURL   string        `xml:"xmlUrl,attr"`
+	Title    string        `xml:"title,attr"`
+	Text     string        `xml:"text,attr"`
+	Children []opmlOutline `xml:"outline"`
+}
+
+// parseOPML: フォルダ(入れ子)をたどってフィード一覧を取り出す。ルートがopmlでなければエラー
+func parseOPML(b []byte) ([]Feed, error) {
+	var o struct {
+		XMLName xml.Name      `xml:"opml"`
+		Body    []opmlOutline `xml:"body>outline"`
+	}
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	dec.CharsetReader = func(string, io.Reader) (io.Reader, error) { return bytes.NewReader(b), nil }
+	if err := dec.Decode(&o); err != nil {
+		return nil, fmt.Errorf("OPMLとして読めない")
+	}
+	var out []Feed
+	var walk func([]opmlOutline)
+	walk = func(os []opmlOutline) {
+		for _, x := range os {
+			if x.XMLURL != "" {
+				t := x.Title
+				if t == "" {
+					t = x.Text
+				}
+				out = append(out, Feed{URL: x.XMLURL, Title: t})
+			}
+			walk(x.Children)
+		}
+	}
+	walk(o.Body)
+	return out, nil
+}
+
+// mergeFeeds: http(s)のURLだけを、未登録・ファイル内で重複なしで追加。追加数を返す
+func mergeFeeds(s *State, feeds []Feed) int {
+	n := 0
+	for _, f := range feeds {
+		f.URL = strings.TrimSpace(f.URL)
+		pu, err := url.Parse(f.URL)
+		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" || hasFeed(s, f.URL) {
+			continue
+		}
+		s.Feeds = append(s.Feeds, f)
+		n++
+	}
+	return n
+}
+
+func exportOPML(s *State) []byte {
+	type outline struct {
+		XMLName xml.Name `xml:"outline"`
+		Type    string   `xml:"type,attr"`
+		Text    string   `xml:"text,attr"`
+		Title   string   `xml:"title,attr"`
+		XMLURL  string   `xml:"xmlUrl,attr"`
+	}
+	var doc struct {
+		XMLName xml.Name  `xml:"opml"`
+		Version string    `xml:"version,attr"`
+		Title   string    `xml:"head>title"`
+		Body    []outline `xml:"body>outline"`
+	}
+	doc.Version = "2.0"
+	doc.Title = "LiteralFeed subscriptions"
+	for _, f := range s.Feeds {
+		t := f.Title
+		if t == "" {
+			t = f.URL
+		}
+		doc.Body = append(doc.Body, outline{Type: "rss", Text: t, Title: t, XMLURL: f.URL})
+	}
+	out, _ := xml.MarshalIndent(doc, "", "  ")
+	return append([]byte(xml.Header), append(out, '\n')...)
+}
+
 func importOPML(s *State, path string) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		die(err)
 	}
-	type outline struct {
-		XMLURL   string    `xml:"xmlUrl,attr"`
-		Title    string    `xml:"title,attr"`
-		Children []outline `xml:"outline"`
-	}
-	var o struct {
-		Body []outline `xml:"body>outline"`
-	}
-	if err := xml.Unmarshal(b, &o); err != nil {
+	feeds, err := parseOPML(b)
+	if err != nil {
 		die(err)
 	}
-	n := 0
-	add := func(u, t string) {
-		if u != "" && !hasFeed(s, u) {
-			s.Feeds = append(s.Feeds, Feed{URL: u, Title: t})
-			n++
-		}
-	}
-	var walk func([]outline)
-	walk = func(os []outline) {
-		for _, x := range os {
-			add(x.XMLURL, x.Title)
-			walk(x.Children)
-		}
-	}
-	walk(o.Body)
+	n := mergeFeeds(s, feeds)
 	s.save()
-	fmt.Printf("%d件追加\n", n)
+	fmt.Printf("%d件追加(登録済み・対象外 %d件)\n", n, len(feeds)-n)
 }
 
 // feedKey: http/https、www.、ホストの大小文字、末尾/ の違いを無視した比較用キー
@@ -802,7 +907,8 @@ literalfeed add URL    購読追加
 literalfeed rm URL|N   購読削除
 literalfeed ls         購読一覧
 literalfeed read       全部既読
-literalfeed opml FILE  OPML取込`
+literalfeed opml FILE  OPML取込
+literalfeed export [FILE] OPML書き出し(省略時は標準出力)`
 
 func main() {
 	dir := filepath.Join(os.Getenv("HOME"), ".local/share/literalfeed")
@@ -874,6 +980,15 @@ func main() {
 			die(fmt.Errorf("FILE必要"))
 		}
 		importOPML(s, args[1])
+	case "export":
+		out := exportOPML(s)
+		if len(args) > 1 {
+			if err := os.WriteFile(args[1], out, 0o644); err != nil {
+				die(err)
+			}
+			return
+		}
+		os.Stdout.Write(out)
 	default:
 		fmt.Println(usage)
 	}
