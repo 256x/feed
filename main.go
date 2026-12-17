@@ -30,6 +30,7 @@ import (
 type Feed struct {
 	URL   string `json:"url"`
 	Title string `json:"title"`
+	Site  string `json:"site,omitempty"` // サイトのトップ(フィードのchannel/alternateリンク)
 }
 
 type Item struct {
@@ -98,6 +99,8 @@ type xmlDoc struct {
 	Items   []xmlEntry `xml:"channel>item"`
 	RDF     []xmlEntry `xml:"item"`
 	Entries []xmlEntry `xml:"entry"`
+	ChLinks []xmlLink  `xml:"channel>link"` // RSS/RDF: サイトURL(atom:linkも混ざるのでentryLinkで選ぶ)
+	Links   []xmlLink  `xml:"link"`         // Atom: feed直下のlink
 }
 
 var layouts = []string{time.RFC1123Z, time.RFC1123, time.RFC3339, "Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST", "2006-01-02T15:04:05"}
@@ -131,34 +134,48 @@ func entryLink(e xmlEntry) string {
 	return ""
 }
 
+// siteURL: フィードのリンクからサイトのURLを選ぶ。相対は絶対化し、http(s)以外は捨てる
+func siteURL(feedURL string, links []xmlLink) string {
+	l := entryLink(xmlEntry{Links: links})
+	base, err := url.Parse(feedURL)
+	if err != nil || l == "" {
+		return ""
+	}
+	u, err := base.Parse(l)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return u.String()
+}
+
 var client = &http.Client{Timeout: 20 * time.Second}
 
-func fetch(url string) (string, []Item, error) {
+func fetch(url string) (string, []Item, string, error) {
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("User-Agent", "literalfeed/0.1")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	var d xmlDoc
 	dec := xml.NewDecoder(strings.NewReader(string(body)))
 	dec.Strict = false
 	dec.CharsetReader = func(cs string, r io.Reader) (io.Reader, error) { return r, nil }
 	if err := dec.Decode(&d); err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	switch strings.ToLower(d.XMLName.Local) {
 	case "rss", "feed", "rdf":
 	default:
-		return "", nil, fmt.Errorf("フィードではない")
+		return "", nil, "", fmt.Errorf("フィードではない")
 	}
 	entries := append(append(d.Items, d.RDF...), d.Entries...)
 	title := strings.TrimSpace(d.Title)
@@ -178,7 +195,7 @@ func fetch(url string) (string, []Item, error) {
 			Date:  parseDate(e.PubDate, e.DCDate, e.Published, e.Updated),
 		})
 	}
-	return title, items, nil
+	return title, items, siteURL(url, append(d.ChLinks, d.Links...)), nil
 }
 
 // ---- commands ----
@@ -191,6 +208,7 @@ func check(s *State) {
 	type res struct {
 		i     int
 		title string
+		site  string
 		items []Item
 		err   error
 	}
@@ -203,8 +221,8 @@ func check(s *State) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			t, it, err := fetch(f.URL)
-			ch <- res{i, t, it, err}
+			t, it, site, err := fetch(f.URL)
+			ch <- res{i, t, site, it, err}
 		}()
 	}
 	go func() { wg.Wait(); close(ch) }()
@@ -223,6 +241,9 @@ func check(s *State) {
 		}
 		if r.title != "" {
 			f.Title = r.title
+		}
+		if r.site != "" {
+			f.Site = r.site
 		}
 		known := hasItems[f.URL]
 		for _, it := range r.items {
@@ -300,6 +321,8 @@ button{font:inherit;padding:.2rem .8rem;cursor:pointer}
 summary{font-size:.85rem;font-weight:600;padding:.45rem .2rem;cursor:pointer;display:flex;gap:.5rem;border-bottom:1px solid var(--b);list-style-position:inside}
 summary small{margin-left:auto;opacity:.5;font-weight:normal}
 .z>summary{opacity:.4;font-weight:normal}
+.z>summary:hover{opacity:.9}
+.z a.site{color:inherit;text-decoration:none}.z a.site:hover{text-decoration:underline}
 .del{border:0;background:none;opacity:.3;padding:0 .3rem;cursor:pointer;font-size:.8rem}.del:hover{opacity:1;color:#e55}
 ul{list-style:none;padding:0;margin:0}
 li a{display:block;padding:.3rem .4rem;text-decoration:none;border-radius:4px;color:inherit}
@@ -318,7 +341,7 @@ iframe{flex:1;border:0;background:#fff}
 <form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>
 <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin:.6rem 0"><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form><button type="button" id="oi">OPML取込</button><button type="button" id="ox">OPML書き出し</button><input type="file" id="of" accept=".opml,.xml,text/xml,application/xml" hidden></div>
 </div>{{end}}
-{{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
+{{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{if .Items}}{{.Name}}{{else}}<a class="site" href="{{.Site}}" target="_blank" rel="noopener noreferrer" title="サイトを開く">{{.Name}}</a>{{end}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
 {{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
 <iframe id="f" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" referrerpolicy="no-referrer"></iframe></div>
@@ -342,8 +365,8 @@ addEventListener("keydown",e=>{if(e.ctrlKey||e.altKey||e.metaKey||e.target.tagNa
 func render(s *State, serve bool) string {
 	type row struct{ D, Link, Title, View string }
 	type grp struct {
-		Name, URL string
-		Items     []row
+		Name, URL, Site string
+		Items           []row
 	}
 	var gs []grp
 	total := 0
@@ -362,7 +385,12 @@ func render(s *State, serve bool) string {
 		if name == "" {
 			name = f.URL
 		}
-		g := grp{Name: name, URL: f.URL}
+		g := grp{Name: name, URL: f.URL, Site: f.Site}
+		if g.Site == "" { // 未取得なら、フィードURLのオリジンで代用
+			if u, err := url.Parse(f.URL); err == nil && u.Host != "" {
+				g.Site = u.Scheme + "://" + u.Host + "/"
+			}
+		}
 		for _, it := range its {
 			t, d := it.Title, ""
 			if t == "" {
@@ -431,7 +459,7 @@ func discover(page string) ([]string, error) {
 	if len(found) == 0 { // <link>広告なし: サイトルートの定番パスを探る
 		for _, path := range []string{"/feed", "/feed/", "/feed.xml", "/rss", "/rss.xml", "/atom.xml", "/index.xml", "/index.rdf"} {
 			cand := base.ResolveReference(&url.URL{Path: path}).String()
-			if _, _, err := fetch(cand); err == nil {
+			if _, _, _, err := fetch(cand); err == nil {
 				return []string{cand}, nil
 			}
 		}
@@ -451,8 +479,8 @@ func addFeed(s *State, u string) ([]Feed, error) {
 		return nil, fmt.Errorf("登録済み")
 	}
 	var added []Feed
-	if t, _, err := fetch(u); err == nil {
-		added = append(added, Feed{URL: u, Title: t})
+	if t, _, site, err := fetch(u); err == nil {
+		added = append(added, Feed{URL: u, Title: t, Site: site})
 	} else {
 		urls, derr := discover(u)
 		if derr != nil {
@@ -462,8 +490,8 @@ func addFeed(s *State, u string) ([]Feed, error) {
 			if hasFeed(s, du) || slices.ContainsFunc(added, func(f Feed) bool { return feedKey(f.URL) == feedKey(du) }) {
 				continue
 			}
-			if t, _, err := fetch(du); err == nil {
-				added = append(added, Feed{URL: du, Title: t})
+			if t, _, site, err := fetch(du); err == nil {
+				added = append(added, Feed{URL: du, Title: t, Site: site})
 			}
 		}
 		if len(added) == 0 {
@@ -797,6 +825,7 @@ func markRead(s *State) {
 
 type opmlOutline struct {
 	XMLURL   string        `xml:"xmlUrl,attr"`
+	HTMLURL  string        `xml:"htmlUrl,attr"`
 	Title    string        `xml:"title,attr"`
 	Text     string        `xml:"text,attr"`
 	Children []opmlOutline `xml:"outline"`
@@ -822,7 +851,7 @@ func parseOPML(b []byte) ([]Feed, error) {
 				if t == "" {
 					t = x.Text
 				}
-				out = append(out, Feed{URL: x.XMLURL, Title: t})
+				out = append(out, Feed{URL: x.XMLURL, Title: t, Site: x.HTMLURL})
 			}
 			walk(x.Children)
 		}
@@ -840,6 +869,9 @@ func mergeFeeds(s *State, feeds []Feed) int {
 		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" || hasFeed(s, f.URL) {
 			continue
 		}
+		if su, err := url.Parse(f.Site); err != nil || (su.Scheme != "http" && su.Scheme != "https") || su.Host == "" {
+			f.Site = ""
+		}
 		s.Feeds = append(s.Feeds, f)
 		n++
 	}
@@ -853,6 +885,7 @@ func exportOPML(s *State) []byte {
 		Text    string   `xml:"text,attr"`
 		Title   string   `xml:"title,attr"`
 		XMLURL  string   `xml:"xmlUrl,attr"`
+		HTMLURL string   `xml:"htmlUrl,attr,omitempty"`
 	}
 	var doc struct {
 		XMLName xml.Name  `xml:"opml"`
@@ -867,7 +900,7 @@ func exportOPML(s *State) []byte {
 		if t == "" {
 			t = f.URL
 		}
-		doc.Body = append(doc.Body, outline{Type: "rss", Text: t, Title: t, XMLURL: f.URL})
+		doc.Body = append(doc.Body, outline{Type: "rss", Text: t, Title: t, XMLURL: f.URL, HTMLURL: f.Site})
 	}
 	out, _ := xml.MarshalIndent(doc, "", "  ")
 	return append([]byte(xml.Header), append(out, '\n')...)

@@ -10,6 +10,7 @@ I built this for my own setup. If it fits yours too, help yourself.
 - Two panes: a per-site list of unread items on the left, the article itself on the right
 - Add a site by its URL; feeds are discovered for you
 - Click to mark as read, or mark everything at once
+- Sites with nothing unread are dimmed; click the name to open the site
 - Rewind: enter a date and everything since then is unread again
 - OPML import and export from the left pane, to move to or from another reader
 - Keys: `j` / `k` next and previous, `o` open in a new tab
