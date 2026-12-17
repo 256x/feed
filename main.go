@@ -295,6 +295,7 @@ body{margin:0;font:15px/1.5 system-ui,"Noto Sans CJK JP",sans-serif;height:100vh
 #l{width:24rem;max-width:45vw;overflow-y:auto;border-right:1px solid var(--b);padding:0 .8rem 2rem;flex:none}
 #top{position:sticky;top:0;background:Canvas;padding:.6rem 0;display:flex;gap:.6rem;align-items:center;border-bottom:1px solid var(--b);z-index:1}
 #top span{opacity:.6;font-size:.85rem;flex:1}
+#menu{border-bottom:1px solid var(--b);padding-bottom:.2rem}
 button{font:inherit;padding:.2rem .8rem;cursor:pointer}
 summary{font-size:.85rem;font-weight:600;padding:.45rem .2rem;cursor:pointer;display:flex;gap:.5rem;border-bottom:1px solid var(--b);list-style-position:inside}
 summary small{margin-left:auto;opacity:.5;font-weight:normal}
@@ -311,10 +312,12 @@ iframe{flex:1;border:0;background:#fff}
 .noserve #r{display:none}.noserve #l{width:auto;max-width:46rem;margin:auto;border:0}
 </style>
 <body class="{{if not .Serve}}noserve{{end}}">
-<div id="l"><div id="top"><span>{{.Total}}件 · {{.At}}</span>{{if .Serve}}<form method="post" action="/refresh" style="margin:0"><button>更新</button></form><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form>{{end}}</div>
-{{if .Serve}}<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>
+<div id="l"><div id="top">{{if .Serve}}<button type="button" id="mb" aria-label="メニュー" aria-expanded="false">☰</button>{{end}}<span>{{.Total}}件 · {{.At}}</span>{{if .Serve}}<form method="post" action="/refresh" style="margin:0"><button>更新</button></form>{{end}}</div>
+{{if .Serve}}<div id="menu" hidden>
+<form id="af" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="url" placeholder="サイトorフィードURLを追加" required style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>追加</button></form>
 <form method="post" action="/rewind" style="display:flex;gap:.4rem;margin:.6rem 0"><input name="date" placeholder="yyyymmdd" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" style="flex:1;min-width:0;font:inherit;padding:.2rem .4rem"><button>巻き戻し</button></form>
-<div style="display:flex;gap:.4rem;margin:.6rem 0"><button type="button" id="oi">OPML取込</button><button type="button" id="ox">OPML書き出し</button><input type="file" id="of" accept=".opml,.xml,text/xml,application/xml" hidden></div>{{end}}
+<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin:.6rem 0"><form method="post" action="/read" style="margin:0"><input type="hidden" name="all" value="1"><button>全部既読</button></form><button type="button" id="oi">OPML取込</button><button type="button" id="ox">OPML書き出し</button><input type="file" id="of" accept=".opml,.xml,text/xml,application/xml" hidden></div>
+</div>{{end}}
 {{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{.Name}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
 {{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
@@ -325,6 +328,10 @@ function go(i){if(i<0||i>=A.length)return;cur=i;A.forEach(a=>a.classList.remove(
 if(!a.dataset.r){a.dataset.r=1;fetch("/read",{method:"POST",body:new URLSearchParams({u:a.href})})}document.getElementById("f").src=a.dataset.v;{const t=a.querySelector("time").textContent;document.getElementById("bt").textContent=t+" | "+a.textContent.slice(t.length)};document.getElementById("bo").href=a.href}
 A.forEach((a,i)=>a.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;e.preventDefault();go(i)}));
 document.querySelectorAll(".del").forEach(b=>b.addEventListener("click",async e=>{e.preventDefault();e.stopPropagation();const n=b.parentElement.firstChild.textContent;if(!confirm("購読解除: "+n+"?"))return;await fetch("/rm",{method:"POST",body:new URLSearchParams({url:b.dataset.u})});location.reload()}));
+const mb=document.getElementById("mb"),mn=document.getElementById("menu");
+function tg(v){mn.hidden=!v;mb.setAttribute("aria-expanded",v)}
+mb.addEventListener("click",()=>tg(mn.hidden));
+addEventListener("keydown",e=>{if(e.key=="Escape")tg(false)});
 document.getElementById("ox").addEventListener("click",()=>{location.href="/export.opml"});
 document.getElementById("oi").addEventListener("click",()=>document.getElementById("of").click());
 document.getElementById("of").addEventListener("change",async e=>{const fi=e.target,fl=fi.files[0];if(!fl)return;const b=document.getElementById("oi");b.disabled=true;b.textContent="…";const fd=new FormData();fd.append("file",fl);const r=await fetch("/import",{method:"POST",body:fd});const t=await r.text();fi.value="";alert(t);if(r.ok)location.reload();else{b.disabled=false;b.textContent="OPML取込"}});
