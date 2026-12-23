@@ -31,6 +31,8 @@ type Feed struct {
 	URL   string `json:"url"`
 	Title string `json:"title"`
 	Site  string `json:"site,omitempty"` // サイトのトップ(フィードのchannel/alternateリンク)
+	// Private: OPML書き出しに含めない(state.jsonを手で編集して指定)
+	Private bool `json:"private,omitempty"`
 }
 
 type Item struct {
@@ -896,6 +898,9 @@ func exportOPML(s *State) []byte {
 	doc.Version = "2.0"
 	doc.Title = "LiteralFeed subscriptions"
 	for _, f := range s.Feeds {
+		if f.Private {
+			continue
+		}
 		t := f.Title
 		if t == "" {
 			t = f.URL

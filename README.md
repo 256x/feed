@@ -39,7 +39,7 @@ Everything can be done in the browser. These also work:
 
     literalfeed add URL | rm URL|N | ls | opml FILE | export [FILE] | read | term | html | show
 
-`opml FILE` imports subscriptions exported from another reader. `export [FILE]` writes yours as OPML (to stdout without FILE).
+`opml FILE` imports subscriptions exported from another reader. `export [FILE]` writes yours as OPML (to stdout without FILE). Feeds with `"private": true` in `state.json` are left out of the export.
 
 ## Data
 

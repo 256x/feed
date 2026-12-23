@@ -39,7 +39,7 @@ systemd がない場合は `literalfeed serve`、または `literalfeed`(取得�
 
     literalfeed add URL | rm URL|N | ls | opml FILE | export [FILE] | read | term | html | show
 
-`opml FILE` で他のリーダーから書き出した購読一覧を取り込める。`export [FILE]` で自分の購読を OPML に書き出す(FILE を省くと標準出力)。
+`opml FILE` で他のリーダーから書き出した購読一覧を取り込める。`export [FILE]` で自分の購読を OPML に書き出す(FILE を省くと標準出力)。`state.json` で `"private": true` を付けたフィードは書き出しに含めない。
 
 ## データ
 
