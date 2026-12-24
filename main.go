@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -332,6 +333,7 @@ li a:hover{background:#8882}li a.on{background:#4a90e255}li a.v{opacity:.5}
 time{font-size:.75rem;opacity:.5;margin-right:.5rem;font-variant-numeric:tabular-nums}
 #r{flex:1;display:flex;flex-direction:column;min-width:0}
 #bar{padding:.4rem .8rem;border-bottom:1px solid var(--b);font-size:.85rem;display:flex;gap:1rem}
+#js{font-size:.8rem;padding:0 .5rem}#js[aria-pressed="true"]{background:#4a90e255}
 #bar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:normal}
 iframe{flex:1;border:0;background:#fff}
 .noserve #r{display:none}.noserve #l{width:auto;max-width:46rem;margin:auto;border:0}
@@ -345,12 +347,15 @@ iframe{flex:1;border:0;background:#fff}
 </div>{{end}}
 {{range .Groups}}<details{{if not .Items}} class="z"{{end}}><summary>{{if .Items}}{{.Name}}{{else}}<a class="site" href="{{.Site}}" target="_blank" rel="noopener noreferrer" title="サイトを開く">{{.Name}}</a>{{end}}<small>{{len .Items}}</small>{{if $.Serve}}<button class="del" data-u="{{.URL}}" title="購読解除">✕</button>{{end}}</summary><ul>{{range .Items}}<li><a href="{{.Link}}" data-v="{{.View}}" target="_blank" rel="noopener noreferrer"><time>{{.D}}</time>{{.Title}}</a></li>{{end}}</ul></details>
 {{else}}<p style="opacity:.6">購読なし</p>{{end}}</div>
-{{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
+{{if .Serve}}<div id="r"><div id="bar"><b id="bt">j/k で移動</b><button type="button" id="js" aria-pressed="false" title="このページのスクリプトを実行して読み直す">JS</button><a id="bo" href="#" target="_blank" rel="noopener noreferrer">元ページ↗</a></div>
 <iframe id="f" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms" referrerpolicy="no-referrer"></iframe></div>
 <script>
 const A=[...document.querySelectorAll("#l li a")];let cur=-1;
+let js=false;const jb=document.getElementById("js");
+function load(){if(cur<0)return;jb.setAttribute("aria-pressed",js);document.getElementById("f").src=A[cur].dataset.v+(js?"&js=1":"")}
+jb.addEventListener("click",()=>{if(cur<0)return;js=!js;load()});
 function go(i){if(i<0||i>=A.length)return;cur=i;A.forEach(a=>a.classList.remove("on"));const a=A[i];a.classList.add("on","v");a.closest("details").open=true;a.scrollIntoView({block:"nearest"});
-if(!a.dataset.r){a.dataset.r=1;fetch("/read",{method:"POST",body:new URLSearchParams({u:a.href})})}document.getElementById("f").src=a.dataset.v;{const t=a.querySelector("time").textContent;document.getElementById("bt").textContent=t+" | "+a.textContent.slice(t.length)};document.getElementById("bo").href=a.href}
+if(!a.dataset.r){a.dataset.r=1;fetch("/read",{method:"POST",body:new URLSearchParams({u:a.href})})}js=false;load();{const t=a.querySelector("time").textContent;document.getElementById("bt").textContent=t+" | "+a.textContent.slice(t.length)};document.getElementById("bo").href=a.href}
 A.forEach((a,i)=>a.addEventListener("click",e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;e.preventDefault();go(i)}));
 document.querySelectorAll(".del").forEach(b=>b.addEventListener("click",async e=>{e.preventDefault();e.stopPropagation();const n=b.parentElement.firstChild.textContent;if(!confirm("購読解除: "+n+"?"))return;await fetch("/rm",{method:"POST",body:new URLSearchParams({url:b.dataset.u})});location.reload()}));
 const mb=document.getElementById("mb"),mn=document.getElementById("menu");
@@ -564,7 +569,7 @@ var viewClient = &http.Client{
 func bareHost(h string) string { return strings.TrimPrefix(strings.ToLower(h), "www.") }
 
 // 中継ページ内クリック: 同一サイトは枠内で/view経由遷移、他サイトは新規タブ
-const navScript = `<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;var u;try{u=new URL(a.href)}catch(_){return}if(u.protocol!="http:"&&u.protocol!="https:")return;e.preventDefault();var b=new URL(document.baseURI);if(u.hash&&u.href.split("#")[0]==b.href.split("#")[0]){var t=document.getElementById(decodeURIComponent(u.hash.slice(1)));if(t)t.scrollIntoView();return}var h=function(x){return x.replace(/^www\./,"")};if(h(u.hostname)==h(b.hostname))location.href="%s/view?u="+encodeURIComponent(u.href);else window.open(u.href,"_blank","noopener")},true)</script>`
+const navScript = `<script%s>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.button)return;var u;try{u=new URL(a.href)}catch(_){return}if(u.protocol!="http:"&&u.protocol!="https:")return;e.preventDefault();var b=new URL(document.baseURI);if(u.hash&&u.href.split("#")[0]==b.href.split("#")[0]){var t=document.getElementById(decodeURIComponent(u.hash.slice(1)));if(t)t.scrollIntoView();return}var h=function(x){return x.replace(/^www\./,"")};if(h(u.hostname)==h(b.hostname))location.href="%s/view?u="+encodeURIComponent(u.href)+"%s";else window.open(u.href,"_blank","noopener")},true)</script>`
 
 // 中継ページはsandbox(不透明オリジン)+<base>のため history/storage/cookie が例外を投げ、
 // JSで描画するサイトは画面ごと落ちる。例外を握り、storageはメモリ上の代用品にする
@@ -636,7 +641,17 @@ func serve(addr string) {
 			return
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
-		base := []byte(`<base href="` + html.EscapeString(resp.Request.URL.String()) + `">` + shimScript + fmt.Sprintf(navScript, "http://"+r.Host))
+		// 既定はサイト側スクリプトを止める(CSPでnonce付きの自前スクリプトだけ許可)。js=1で全許可
+		csp := "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
+		var inject string
+		if r.URL.Query().Get("js") == "1" {
+			inject = shimScript + fmt.Sprintf(navScript, "", "http://"+r.Host, "&js=1")
+		} else {
+			nonce := rand.Text()
+			csp += "; script-src 'nonce-" + nonce + "'"
+			inject = fmt.Sprintf(navScript, ` nonce="`+nonce+`"`, "http://"+r.Host, "")
+		}
+		base := []byte(`<base href="` + html.EscapeString(resp.Request.URL.String()) + `">` + inject)
 		pos := 0
 		if loc := headRe.FindIndex(body); loc != nil {
 			pos = loc[1]
@@ -645,7 +660,7 @@ func serve(addr string) {
 		h := w.Header()
 		h.Set("Content-Type", ct)
 		h.Set("Cache-Control", "no-store")
-		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms")
+		h.Set("Content-Security-Policy", csp)
 		w.Write(out)
 	}))
 	http.HandleFunc("/read", touch(func(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,7 @@ I built this for my own setup. If it fits yours too, help yourself.
 - Sites with nothing unread are dimmed; click the name to open the site
 - Rewind: enter a date and everything since then is unread again
 - OPML import and export from the left pane, to move to or from another reader
+- Site scripts are off in the right pane; press **JS** on pages that need them
 - Keys: `j` / `k` next and previous, `o` open in a new tab
 - Starts when you open the page and exits after 15 idle minutes (systemd socket activation)
 
